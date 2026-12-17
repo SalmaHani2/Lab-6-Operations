@@ -1,4 +1,6 @@
+
 name: Lab 6 CI and deployment
+
 on:
   push:
   workflow_dispatch:
@@ -8,45 +10,84 @@ on:
         type: choice
         options: [healthy, broken]
         default: healthy
+
 permissions:
   contents: read
+
 jobs:
   check-and-stage:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+
     env:
       VARIANT: ${{ inputs.variant || 'healthy' }}
+
     steps:
       - uses: actions/checkout@v4
+
       - name: Build candidate image
         shell: bash
         run: |
           broken=false
           if [ "$VARIANT" = broken ]; then broken=true; fi
-          docker build --build-arg BUILD_ID="$GITHUB_SHA-$GITHUB_RUN_ID-$VARIANT" --build-arg BROKEN="$broken" -t lab6:candidate .
+
+          docker build \
+            --build-arg BUILD_ID="$GITHUB_SHA-$GITHUB_RUN_ID-$VARIANT" \
+            --build-arg BROKEN="$broken" \
+            -t lab6:candidate .
+
           docker image inspect lab6:candidate --format '{{.Id}}' > image-id.txt
+
       - name: Test candidate image
         shell: bash
         run: |
           set -o pipefail
-          docker run -d --name lab6-test -p 127.0.0.1:8080:8080 lab6:candidate
+
+          docker run -d --name lab6-test \
+            -p 127.0.0.1:8080:8080 lab6:candidate
+
           python3 test_probe.py 2>&1 | tee test-report.txt
+
       - name: Deploy same image to temporary staging
         shell: bash
         run: |
           docker logs lab6-test > test-container.log 2>&1
+
           docker rm -f lab6-test
-          docker run -d --name lab6-stage -p 127.0.0.1:8080:8080 lab6:candidate
+
+          docker run -d --name lab6-stage \
+            -p 127.0.0.1:8080:8080 lab6:candidate
+
           docker inspect lab6-stage --format '{{.Image}}' > deployed-image-id.txt
+
           diff image-id.txt deployed-image-id.txt
+
           python3 test_probe.py > smoke-report.txt 2>&1
+
           echo 'Temporary staging passed. Runner cleanup removes this service.' >> smoke-report.txt
+
       - name: Capture evidence
         if: always()
         shell: bash
         run: |
-          if docker inspect lab6-test >/dev/null 2>&1; then docker logs lab6-test > test-container.log 2>&1; fi
-          docker logs lab6-stage > staging-container.log 2>&1 || true
+          if docker inspect lab6-test >/dev/null 2>&1; then
+            {
+              echo "=== Container state ==="
+              docker inspect lab6-test --format 'status={{.State.Status}} exit_code={{.State.ExitCode}} error={{.State.Error}}'
+              echo "=== Container logs ==="
+              docker logs lab6-test
+            } > test-container.log 2>&1
+          fi
+
+          if docker inspect lab6-stage >/dev/null 2>&1; then
+            {
+              echo "=== Staging state ==="
+              docker inspect lab6-stage --format 'status={{.State.Status}} exit_code={{.State.ExitCode}} error={{.State.Error}}'
+              echo "=== Staging logs ==="
+              docker logs lab6-stage
+            } > staging-container.log 2>&1
+          fi
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -56,6 +97,7 @@ jobs:
             *image-id.txt
             *-container.log
           retention-days: 7
+
       - name: Clean up temporary containers
         if: always()
         run: |

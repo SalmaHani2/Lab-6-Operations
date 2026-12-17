@@ -46,6 +46,24 @@ jobs:
           docker run -d --name lab6-test \
             -p 127.0.0.1:8080:8080 lab6:candidate
 
+          echo "=== Container status ==="
+          docker ps -a
+
+          echo "=== Wait for container health ==="
+          for i in {1..20}; do
+            if docker exec lab6-test python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=2).read().decode())"; then
+              break
+            fi
+            sleep 1
+          done
+
+          echo "=== Container logs ==="
+          docker logs lab6-test
+
+          echo "=== Host health check ==="
+          curl -v --max-time 5 http://127.0.0.1:8080/health
+
+          echo "=== Run prepared tests ==="
           python3 test_probe.py 2>&1 | tee test-report.txt
 
       - name: Deploy same image to temporary staging

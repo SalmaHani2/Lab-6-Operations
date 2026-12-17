@@ -78,9 +78,29 @@ jobs:
 
           docker inspect lab6-stage --format '{{.Image}}' > deployed-image-id.txt
 
+          echo "=== Compare image IDs ==="
           diff image-id.txt deployed-image-id.txt
 
-          python3 test_probe.py > smoke-report.txt 2>&1
+          echo "=== Wait for staging health ==="
+          ready=false
+
+          for i in {1..20}; do
+            if curl -fsS --max-time 3 http://127.0.0.1:8080/health; then
+              ready=true
+              break
+            fi
+            sleep 1
+          done
+
+          if [ "$ready" != true ]; then
+            echo "FAIL: staging service did not become healthy"
+            docker ps -a
+            docker logs lab6-stage
+            exit 1
+          fi
+
+          echo "=== Staging smoke test ==="
+          python3 test_probe.py 2>&1 | tee smoke-report.txt
 
           echo 'Temporary staging passed. Runner cleanup removes this service.' >> smoke-report.txt
 
